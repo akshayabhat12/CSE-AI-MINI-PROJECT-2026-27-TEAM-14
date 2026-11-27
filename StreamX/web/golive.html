@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamX - Go live</title>
+<link rel="stylesheet" href="/css/theme.css">
+</head>
+<body>
+<nav id="nav" data-page="live"></nav>
+<main class="page" style="max-width:1100px">
+  <div class="page-head"><h1>Go live</h1><p>Broadcast from your camera, bridge a live link, or start a server-made test stream. Viewers watch on the <a href="/live.html" style="text-decoration:underline">Live</a> page.</p></div>
+  <div id="err" class="alert error hidden"></div>
+  <div id="rights" class="alert warn hidden">Only bridge streams you own or have permission to re-broadcast. YouTube's terms do not allow re-streaming other people's content.</div>
+  <div id="secure" class="alert warn hidden">The camera needs a secure page. Open this site with <b>https://</b> (see deploy/Caddyfile) or on <b>localhost</b>. The test stream works anywhere.</div>
+
+  <section class="panel" style="margin-bottom:16px">
+    <div class="controls">
+      <label class="inline">Source
+        <select id="source"><option value="camera">Camera and microphone</option><option value="test">Test pattern (made by the server)</option><option value="link">Link (YouTube live or HLS .m3u8)</option></select></label>
+      <label id="urlRow" class="inline hidden">Link <input id="url" class="field" placeholder="https://www.youtube.com/watch?v=... or https://.../index.m3u8" style="width:340px" maxlength="2000" aria-label="Live link"></label>
+      <label class="inline">Channel <input id="chan" class="field" value="main" maxlength="32" style="width:130px" aria-label="Channel id"></label>
+      <label class="inline">Title <input id="title" class="field" value="StreamX live" maxlength="80" style="width:220px" aria-label="Title"></label>
+      <button class="btn" id="start">Start broadcast</button>
+      <button class="btn secondary hidden" id="stop">Stop</button>
+      <a id="watch" class="btn secondary hidden" target="_blank">Open viewer page</a>
+    </div>
+  </section>
+
+  <div class="player-wrap"><video id="preview" playsinline muted autoplay></video></div>
+  <p id="status" class="status" style="margin-top:10px"></p>
+
+  <h2 style="font-size:16px;margin:24px 0 8px">Channels on this server</h2>
+  <div class="panel" style="padding:0;overflow:auto">
+    <table class="grid"><thead><tr><th>Channel</th><th>Source</th><th>State</th><th>Viewers</th><th>Sent</th><th></th></tr></thead><tbody id="rows"></tbody></table>
+  </div>
+</main>
+<script src="/js/common.js"></script>
+<script src="/js/golive.js"></script>
+</body>
+</html>

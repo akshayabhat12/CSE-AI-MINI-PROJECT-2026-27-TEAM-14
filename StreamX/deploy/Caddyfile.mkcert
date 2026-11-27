@@ -1,0 +1,9 @@
+# HTTPS with a certificate made by mkcert (see README, "HTTPS with mkcert"). Used when STREAMX_CADDYFILE points here.
+# ":443" answers for ANY name or address, so https://localhost:8443 and https://<your LAN address>:8443 both reach the server.
+# The certificate itself must list every name you type (mkcert localhost 127.0.0.1 <LAN address>), or the browser reports a name error.
+:443 {
+	tls /certs/cert.pem /certs/key.pem
+	reverse_proxy server:8080 {
+		flush_interval -1        # live fragments are sent immediately, never buffered
+	}
+}

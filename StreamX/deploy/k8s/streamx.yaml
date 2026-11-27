@@ -1,0 +1,118 @@
+# StreamX on Kubernetes: replicas spread over nodes, health probes, graceful drain, autoscaling, disruption budget.
+# Apply:  kubectl apply -f deploy/k8s/streamx.yaml      (edit the image name and the Secret first)
+apiVersion: v1
+kind: Secret
+metadata: {name: streamx-secrets}
+type: Opaque
+stringData:
+  admin-password: "CHANGE-ME-long-random"     # kubectl create secret ... is better for real use
+  load-key: "CHANGE-ME-load-key"
+  peer-key: "CHANGE-ME-peer-key"             # shared by all pods for pod-to-pod chunk fetches
+---
+apiVersion: v1
+kind: Service                                   # headless: stable per-pod DNS (streamx-0.streamx, ...)
+metadata: {name: streamx}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  selector: {app: streamx}
+  ports: [{name: http, port: 8080}]
+---
+apiVersion: v1
+kind: Service                                   # what the Ingress sends viewers to
+metadata: {name: streamx-web}
+spec:
+  selector: {app: streamx}
+  ports: [{name: http, port: 80, targetPort: 8080}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: streamx}
+spec:
+  serviceName: streamx
+  replicas: 3
+  podManagementPolicy: Parallel
+  selector: {matchLabels: {app: streamx}}
+  template:
+    metadata: {labels: {app: streamx}}
+    spec:
+      terminationGracePeriodSeconds: 45          # time to finish in-flight chunks after SIGTERM
+      affinity:
+        podAntiAffinity:                         # high availability: replicas on different nodes
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - weight: 100
+            podAffinityTerm:
+              topologyKey: kubernetes.io/hostname
+              labelSelector: {matchLabels: {app: streamx}}
+      topologySpreadConstraints:                 # ...and different zones when the cluster has them
+      - maxSkew: 1
+        topologyKey: topology.kubernetes.io/zone
+        whenUnsatisfiable: ScheduleAnyway
+        labelSelector: {matchLabels: {app: streamx}}
+      containers:
+      - name: streamx
+        image: streamx:final                          # local cluster: docker build -t streamx:final . && kind load docker-image streamx:final
+        imagePullPolicy: IfNotPresent                 # use the image loaded into the cluster; do not try to download it
+        args: ["/app/streamx", "--root", "/app", "--port", "8080", "--db", "/data/streamx.db",
+               "--policy", "goldsilver", "--cache-policy", "arc", "--cache-mb", "256",
+               "--peer-service", "streamx", "--peer-replicas", "3", "--peer-port", "8080", "--self-name", "$(POD_NAME)"]   # peer cache: the 3 base pods share one cache (see README, "Peer cache")   # demo: shows the Basic/Premium choice on sign-up. For a real deployment add "--no-plan-choice"
+        ports: [{name: http, containerPort: 8080}]
+        env:
+        - name: POD_NAME                              # streamx-0, streamx-1 ... used to find the other pods by DNS
+          valueFrom: {fieldRef: {fieldPath: metadata.name}}
+        - name: STREAMX_PEER_KEY
+          valueFrom: {secretKeyRef: {name: streamx-secrets, key: peer-key}}
+        - name: STREAMX_ADMIN_PASSWORD
+          valueFrom: {secretKeyRef: {name: streamx-secrets, key: admin-password}}
+        - name: STREAMX_LOAD_KEY
+          valueFrom: {secretKeyRef: {name: streamx-secrets, key: load-key}}
+        resources:
+          requests: {cpu: "1", memory: 512Mi}
+          limits: {cpu: "2", memory: 768Mi}       # must exceed --cache-mb plus working memory
+        readinessProbe: {httpGet: {path: /api/health, port: http}, periodSeconds: 3, failureThreshold: 2}
+        livenessProbe: {httpGet: {path: /api/health, port: http}, initialDelaySeconds: 10, periodSeconds: 10, failureThreshold: 3}
+        startupProbe: {httpGet: {path: /api/health, port: http}, periodSeconds: 2, failureThreshold: 30}
+        lifecycle:
+          preStop: {exec: {command: ["sleep", "10"]}}   # let the Service stop routing here before SIGTERM
+        volumeMounts: [{name: data, mountPath: /data}]
+  volumeClaimTemplates:
+  - metadata: {name: data}
+    spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget                       # node drains / upgrades never take down more than one pod
+metadata: {name: streamx}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: streamx}}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: streamx}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: StatefulSet, name: streamx}
+  minReplicas: 3
+  maxReplicas: 12
+  metrics:
+  - type: Resource
+    resource: {name: cpu, target: {type: Utilization, averageUtilization: 60}}
+  behavior:
+    scaleDown: {stabilizationWindowSeconds: 300}  # avoid flapping (and cold caches)
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress                                   # nginx ingress; cookie affinity keeps a viewer on one pod
+metadata:
+  name: streamx
+  annotations:
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "sx-pod"
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"   # live WebSockets stay open for hours (the server pings every 20 s)
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "0"         # uploads and the broadcaster's stream are not bounded by nginx
+    nginx.ingress.kubernetes.io/server-snippet: "location /internal/ { return 404; }"
+spec:
+  ingressClassName: nginx
+  rules:
+  - http:
+      paths: [{path: /, pathType: Prefix, backend: {service: {name: streamx-web, port: {number: 80}}}}]

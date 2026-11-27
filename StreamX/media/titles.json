@@ -1,0 +1,11 @@
+[
+  {"id":"demo1","name":"Test Pattern","genre":"Demo","year":2026,"duration":"0:32",
+   "description":"A colourful moving test pattern with a counter. Perfect for watching the bitrate change when the network speed drops.",
+   "poster":"/posters/demo1.jpg"},
+  {"id":"demo2","name":"RGB Waves","genre":"Demo","year":2026,"duration":"0:32",
+   "description":"Red, green and blue colour bars. Chunks stay large at high quality, so the effect of a slow network is easy to see.",
+   "poster":"/posters/demo2.jpg"},
+  {"id":"demo3","name":"Game of Cells","genre":"Science","year":2026,"duration":"0:32",
+   "description":"A cellular automaton that grows and dies out. Replace this sample with your own movies using tools/encode.sh.",
+   "poster":"/posters/demo3.jpg"}
+]

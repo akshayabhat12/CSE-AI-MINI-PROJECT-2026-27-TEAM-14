@@ -1,0 +1,17 @@
+# HTTPS / wss:// in front of StreamX. The C++ server speaks plain HTTP + WebSocket; Caddy terminates TLS and forwards both.
+#
+#   docker compose --profile https up        ->  https://localhost:8443
+#
+# First visit: the browser warns about Caddy's local certificate authority. Trust it once with
+#   docker compose exec proxy cat /data/caddy/pki/authorities/local/root.crt   (import that file into your OS / browser)
+# For a public site: STREAMX_HOST=live.example.com STREAMX_TLS=you@example.com docker compose --profile https up
+# (ports 80 and 443 must then reach this machine; Caddy gets and renews a Let's Encrypt certificate by itself).
+{$STREAMX_HOST:localhost} {
+	tls {$STREAMX_TLS:internal}
+	# no response compression: video is already compressed and live fragments must not be held back
+	reverse_proxy server:8080 {
+		flush_interval -1        # send live fragments immediately, never buffer
+		# WebSocket upgrades (/ws/live/..., /ws/ingest/...) are recognised and forwarded automatically.
+		# The Host and Origin headers stay unchanged, which the server's same-origin check relies on.
+	}
+}
